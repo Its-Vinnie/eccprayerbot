@@ -113,6 +113,90 @@ Use a space between the book shortcut and chapter number.
 
 ## Usage Examples
 
+### Bring back today's scriptures
+
+Send `/today` in a group or in your private chat with the bot. The bot displays
+up to eight saved scriptures per page. Tap a scripture to post it again at the
+bottom of that same chat. Use **Next** and **Previous** for longer lists.
+`/today@eccprayerbot` and `/today scripture` also work.
+
+- Successful `/get`, `/find`, mention requests, the displayed `/search` result,
+  and scriptures sent through the REST forwarding endpoint are saved automatically.
+- Recognisable scripture passages shared as ordinary messages are saved silently,
+  including pasted Bible-app text, forwarded text, inline messages, and text captions.
+- Each group and private chat has its own list. A selection from another chat
+  cannot retrieve that chat's scriptures.
+- Repeated requests for the same reference and translation occupy one entry.
+  Different translations remain separate.
+- The bot resends the saved text, including every delivered chunk of a long
+  passage. It does not call a Bible provider when replaying history, and the
+  original Telegram message can be deleted without losing the saved copy.
+- The list resets at midnight in `Africa/Johannesburg`. Old buttons cannot
+  replay yesterday's scriptures.
+
+### Automatic saving from Bible apps and inline messages
+
+The bot must be a member of the chat. To receive ordinary group posts, either
+make it a group administrator, or use **@BotFather → `/setprivacy` → select the
+bot → Disable**, then remove and re-add it to each existing group. Private chats
+do not need this setting. See [Telegram's privacy-mode documentation](https://core.telegram.org/bots/features#privacy-mode).
+
+After deployment, posting either of these examples automatically adds the message
+to that chat's `/today` list, without a command or a confirmation message:
+
+```text
+John 3:16 NIV
+[The passage copied from your Bible app]
+```
+
+```text
+[The passage copied from your Bible app]
+1 Thess. 5:16-18 (TPT)
+```
+
+Detection supports English book names and the bot's abbreviations, references at
+the top or bottom, common translation labels, verse ranges, and Bible-app Unicode
+spacing/direction markers. A reference alone, a link alone, or ordinary conversation
+is not enough. Detection uses the reference and message layout; it does not fetch
+the verse or verify the shared wording against a Bible provider. A missing translation
+is left unspecified, rather than labelled KJV.
+
+Inline messages sent via the bot are also saved automatically when delivered as
+chat messages. Telegram includes the destination chat on these messages, even though
+it does not include it in inline-query or chosen-result updates. The bot therefore
+saves the posted message, never an unposted picker preview.
+
+If a passage has no recognisable reference, reply **`/save`** to mark that message
+as scripture manually. It can be a message from any person or source, shared in
+this same chat today. `/save` remains a fallback when a message was not delivered
+to the bot automatically.
+
+These entries are labelled **shared** and preserve the received text, line breaks,
+and supported Telegram formatting. Repeated copies are deduplicated; different
+wording is kept separately, without overwriting a provider-fetched passage. A saved
+caption contains only its text, not the attached media. Images without a text
+caption, screenshots, voice messages, and reference-free quotes are not automatically
+recognised. No OCR or external scripture lookup runs during detection or replay.
+
+For a paginated inline chapter, only the delivered message is saved, not unseen
+pages. Use `/get` to automatically save the complete chapter.
+
+History starts after this feature is deployed; it cannot scan older chat messages.
+
+### History storage configuration
+
+History uses the configured Supabase/PostgreSQL connection when
+`SUPABASE_ANALYTICS_ENABLED=true`; Flyway creates `daily_scriptures` during startup.
+Otherwise it uses the configured `MONGODB_URI` and a `daily_scriptures` collection.
+The saved passages survive bot restarts. At least one of these databases must
+be available; the bot reports unavailable history instead of claiming an empty list.
+
+Set `SCRIPTURE_HISTORY_TIME_ZONE` to an IANA time zone to change the daily boundary.
+Expired entries are removed on the next save/list operation; MongoDB also has a
+TTL index. The day filter takes effect immediately at midnight regardless of cleanup.
+
+### Fetch examples
+
 - `John 3:16` (Default version)
 - `Genesis 1:1 NIV`
 - `1 samuel 2:1 NKJV`

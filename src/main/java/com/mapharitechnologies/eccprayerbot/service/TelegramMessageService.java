@@ -21,9 +21,11 @@ public class TelegramMessageService {
     private static final Logger log = LoggerFactory.getLogger(TelegramMessageService.class);
 
     private final PrayerBotHandler botHandler;
+    private final DailyScriptureService dailyScriptureService;
 
-    public TelegramMessageService(PrayerBotHandler botHandler) {
+    public TelegramMessageService(PrayerBotHandler botHandler, DailyScriptureService dailyScriptureService) {
         this.botHandler = botHandler;
+        this.dailyScriptureService = dailyScriptureService;
     }
 
     /**
@@ -38,6 +40,7 @@ public class TelegramMessageService {
         try {
             String text = verse.formatForTelegram();
             List<String> chunks = splitMessage(text);
+            Long deliveredChatId = null;
 
             for (String chunk : chunks) {
                 SendMessage message = SendMessage.builder()
@@ -46,10 +49,18 @@ public class TelegramMessageService {
                         .parseMode("HTML")
                         .disableWebPagePreview(true)
                         .build();
-                botHandler.execute(message);
+                deliveredChatId = botHandler.execute(message).getChatId();
             }
 
             log.info("Sent verse {} to chat {}", verse.getReference(), chatId);
+            if (deliveredChatId != null) {
+                try {
+                    String version = verse.getVersionName() == null ? verse.getTranslation() : verse.getVersionName();
+                    dailyScriptureService.save(deliveredChatId, verse.getReference() + " (" + version + ")", chunks);
+                } catch (RuntimeException exception) {
+                    log.warn("Verse delivered but daily history could not be saved in chat {}", deliveredChatId, exception);
+                }
+            }
         } catch (Exception e) {
             log.error("Failed to send verse to chat {}: {}", chatId, e.getMessage(), e);
         }

@@ -5,10 +5,14 @@ import com.mapharitechnologies.eccprayerbot.analytics.service.AnalyticsTrackingS
 import com.mapharitechnologies.eccprayerbot.model.BibleReference;
 import com.mapharitechnologies.eccprayerbot.model.BibleVerse;
 import com.mapharitechnologies.eccprayerbot.model.BotRequest;
+import com.mapharitechnologies.eccprayerbot.model.DailyScripture;
+import com.mapharitechnologies.eccprayerbot.service.DailyScriptureService;
 import com.mapharitechnologies.eccprayerbot.service.BibleService;
 import com.mapharitechnologies.eccprayerbot.service.RequestLoggingService;
 import com.mapharitechnologies.eccprayerbot.util.BibleReferenceParser;
 import com.mapharitechnologies.eccprayerbot.util.MessageSplitter;
+import com.mapharitechnologies.eccprayerbot.util.TelegramTextSnapshot;
+import com.mapharitechnologies.eccprayerbot.util.SharedScriptureDetector;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.stereotype.Component;
 import org.telegram.telegrambots.bots.TelegramLongPollingBot;
@@ -62,6 +66,7 @@ public class PrayerBotHandler extends TelegramLongPollingBot {
     private final BibleReferenceParser referenceParser;
     private final RequestLoggingService loggingService;
     private final AnalyticsTrackingService analyticsTrackingService;
+    private final DailyScriptureService dailyScriptureService;
 
     public PrayerBotHandler(
             @Value("${telegram.bot.token}") String botToken,
@@ -70,7 +75,8 @@ public class PrayerBotHandler extends TelegramLongPollingBot {
             BibleService bibleService,
             BibleReferenceParser referenceParser,
             RequestLoggingService loggingService,
-            AnalyticsTrackingService analyticsTrackingService) {
+            AnalyticsTrackingService analyticsTrackingService,
+            DailyScriptureService dailyScriptureService) {
 
         super(botToken);
         this.botUsername = botUsername;
@@ -78,6 +84,7 @@ public class PrayerBotHandler extends TelegramLongPollingBot {
         this.referenceParser = referenceParser;
         this.loggingService = loggingService;
         this.analyticsTrackingService = analyticsTrackingService;
+        this.dailyScriptureService = dailyScriptureService;
 
         if (clearWebhookOnStartup) {
             clearWebhooks(botToken);
@@ -124,19 +131,34 @@ public class PrayerBotHandler extends TelegramLongPollingBot {
             message = update.getChannelPost();
         }
 
-        if (message == null || !message.hasText()) {
+        if (message == null) {
             return;
         }
 
-        if (message.getViaBot() != null && botUsername.equalsIgnoreCase(message.getViaBot().getUserName())) {
-            return;
-        }
+        if (rememberSharedScripture(message) || !message.hasText() || message.getViaBot() != null) return;
 
         String messageText = message.getText();
         Long chatId = message.getChatId();
         Chat chat = message.getChat();
         User user = message.getFrom();
         Instant occurredAt = toInstant(message.getDate());
+
+        if (isHistoryCommand(messageText, "today")) {
+            showToday(chatId, dailyScriptureService.today(), 0);
+            return;
+        }
+        if (isHistoryCommand(messageText, "save")) {
+            try {
+                Message original = message.getReplyToMessage();
+                boolean saved = original != null && chatId.equals(original.getChatId()) && saveScriptureMessage(original, true);
+                sendMessage(chatId, saved ? "Saved for this chat. Use /today to bring it back."
+                        : "Reply with /save to a scripture message shared in this chat today. Include the verse as text or a caption.");
+            } catch (RuntimeException exception) {
+                logger.warn("Unable to save scripture in chat {}", chatId, exception);
+                sendMessage(chatId, "Scripture history is unavailable right now. Please try again shortly.");
+            }
+            return;
+        }
 
         if (isStartCommand(messageText)) {
             analyticsTrackingService.trackMessageInteraction(
@@ -465,6 +487,10 @@ public class PrayerBotHandler extends TelegramLongPollingBot {
      * but it can edit the inserted inline message. For long chapter results, page through chunks.
      */
     private void handleCallbackQuery(Integer updateId, CallbackQuery callbackQuery) {
+        if (callbackQuery.getData() != null && callbackQuery.getData().startsWith("today|")) {
+            handleTodayCallback(callbackQuery);
+            return;
+        }
         Chat chat = null;
         Instant occurredAt = Instant.now();
         try {
@@ -776,6 +802,13 @@ public class PrayerBotHandler extends TelegramLongPollingBot {
             String fullText = verse.formatForTelegram();
             List<String> chunks = MessageSplitter.split(fullText);
             sendAdditionalChunks(chatId, chunks, 0);
+            try {
+                String version = verse.getVersionName() == null ? verse.getTranslation() : verse.getVersionName();
+                dailyScriptureService.save(chatId, verse.getReference() + " (" + version + ")", chunks);
+            } catch (RuntimeException exception) {
+                logger.warn("Verse delivered but daily history could not be saved in chat {}", chatId, exception);
+                sendMessage(chatId, "Scripture sent, but it could not be added to /today right now.");
+            }
 
         } catch (TelegramApiException e) {
             logger.error("Failed to send verse to chat {}", chatId, e);
@@ -816,6 +849,97 @@ public class PrayerBotHandler extends TelegramLongPollingBot {
     }
 
     private record ChapterPage(BibleReference reference, int page) {
+    }
+
+    private boolean isHistoryCommand(String text, String command) {
+        String first = text.trim().split("\\s+", 2)[0];
+        return first.equalsIgnoreCase("/" + command)
+                || first.equalsIgnoreCase("/" + command + "@" + botUsername);
+    }
+
+    private boolean rememberSharedScripture(Message message) {
+        try {
+            return saveScriptureMessage(message, false);
+        } catch (RuntimeException exception) {
+            logger.warn("Unable to save shared scripture in chat {}", message.getChatId(), exception);
+            return false;
+        }
+    }
+
+    private boolean saveScriptureMessage(Message original, boolean manuallySelected) {
+        String text = original.hasText() ? original.getText() : original.getCaption();
+        if (text == null || text.isBlank() || original.getDate() == null) {
+            return false;
+        }
+        String title = SharedScriptureDetector.detectTitle(text, referenceParser);
+        if (title == null && manuallySelected) title = SharedScriptureDetector.manualTitle(text);
+        if (title == null || !dailyScriptureService.isToday(toInstant(original.getDate()))) return false;
+        dailyScriptureService.saveShared(original.getChatId(), title,
+                MessageSplitter.split(TelegramTextSnapshot.toHtml(original)));
+        return true;
+    }
+
+    private void showToday(Long chatId, String day, int page) {
+        try {
+            if (!dailyScriptureService.today().equals(day)) {
+                sendMessage(chatId, "That list is from a previous day. Use /today for today's scriptures.");
+                return;
+            }
+            List<DailyScripture> entries = dailyScriptureService.list(chatId, day, page);
+            if (entries.isEmpty()) {
+                sendMessage(chatId, page == 0
+                        ? "No scriptures saved in this chat today. Share a passage with its reference, use /get, or reply /save to a scripture."
+                        : "No more scriptures on this page. Use /today to return to the first page.");
+                return;
+            }
+            List<List<InlineKeyboardButton>> rows = new ArrayList<>();
+            for (DailyScripture entry : entries.subList(0, Math.min(entries.size(), DailyScriptureService.PAGE_SIZE))) {
+                rows.add(List.of(InlineKeyboardButton.builder().text(entry.title())
+                        .callbackData("today|verse|" + entry.id()).build()));
+            }
+            List<InlineKeyboardButton> navigation = new ArrayList<>();
+            if (page > 0) navigation.add(InlineKeyboardButton.builder().text("‹ Previous")
+                    .callbackData("today|page|" + day + "|" + (page - 1)).build());
+            if (entries.size() > DailyScriptureService.PAGE_SIZE) navigation.add(InlineKeyboardButton.builder().text("Next ›")
+                    .callbackData("today|page|" + day + "|" + (page + 1)).build());
+            if (!navigation.isEmpty()) rows.add(navigation);
+            execute(SendMessage.builder().chatId(chatId.toString())
+                    .text("Today's scriptures — " + day + " (page " + (page + 1) + ")\nTap a scripture to share it again in this chat.")
+                    .replyMarkup(InlineKeyboardMarkup.builder().keyboard(rows).build()).build());
+        } catch (Exception exception) {
+            logger.warn("Unable to list daily scriptures in chat {}", chatId, exception);
+            sendMessage(chatId, "Scripture history is unavailable right now. Please try again shortly.");
+        }
+    }
+
+    private void handleTodayCallback(CallbackQuery callback) {
+        if (callback.getMessage() == null) {
+            acknowledgeCallback(callback, "Use /today inside the chat where the scripture was shared.");
+            return;
+        }
+        Long chatId = callback.getMessage().getChatId();
+        try {
+            String[] parts = callback.getData().split("\\|", -1);
+            if (parts.length == 3 && "verse".equals(parts[1])) {
+                DailyScripture entry = dailyScriptureService.find(chatId, parts[2]).orElse(null);
+                if (entry == null) {
+                    acknowledgeCallback(callback, "This scripture is no longer in today's list for this chat.");
+                    return;
+                }
+                acknowledgeCallback(callback, null);
+                sendAdditionalChunks(chatId, entry.chunks(), 0);
+            } else if (parts.length == 4 && "page".equals(parts[1])) {
+                int page = Integer.parseInt(parts[3]);
+                if (page < 0 || page > 10000) throw new IllegalArgumentException("Invalid page");
+                acknowledgeCallback(callback, null);
+                showToday(chatId, parts[2], page);
+            } else {
+                acknowledgeCallback(callback, "Unable to open this selection. Use /today.");
+            }
+        } catch (Exception exception) {
+            logger.warn("Unable to replay daily scripture in chat {}", chatId, exception);
+            acknowledgeCallback(callback, "Unable to open this selection. Please try /today again.");
+        }
     }
 
     /**

@@ -44,6 +44,7 @@ public class BibleReferenceParser {
     // Canonical book names plus common abbreviations and compact forms.
     private static final Map<String, String> BOOK_ALIASES = new HashMap<>();
     private static final List<String> SORTED_BOOK_ALIASES = new ArrayList<>();
+    private static final Pattern EMBEDDED_REFERENCE_PATTERN;
 
     static {
         // Old Testament
@@ -121,7 +122,33 @@ public class BibleReferenceParser {
                 .comparingInt((String alias) -> alias.split(" ").length)
                 .thenComparingInt(String::length)
                 .reversed());
+        String bookPattern = String.join("|", SORTED_BOOK_ALIASES.stream()
+                .map(alias -> Pattern.quote(alias).replace(" ", "\\E\\h*\\Q") + "\\.?")
+                .toList());
+        EMBEDDED_REFERENCE_PATTERN = Pattern.compile(
+                "(?<![\\p{L}\\p{N}_])(?:" + bookPattern + ")\\h*\\d{1,3}"
+                        + "(?:\\h*:\\h*\\d{1,3}(?:\\h*,\\h*\\d{1,3})*(?:\\h*[-–—]\\h*\\d{1,3})?)?"
+                        + "(?![\\p{L}\\p{N}_:]|\\h*[-–—,:]\\h*\\d)", Pattern.CASE_INSENSITIVE);
     }
+
+    public List<TextReference> findReferences(String text) {
+        if (text == null || text.isBlank()) return List.of();
+        List<TextReference> references = new ArrayList<>();
+        Matcher matcher = EMBEDDED_REFERENCE_PATTERN.matcher(text);
+        while (matcher.find()) {
+            String candidate = matcher.group().replaceAll("\\h*([:,])\\h*", "$1")
+                    .replaceAll("\\h*[-–—]\\h*", "-")
+                    .replaceAll("(?<=[a-zA-Z.])(?=\\d)", " ");
+            BibleReference reference = parse(candidate);
+            if (reference != null && reference.getChapter() <= 150) {
+                reference.setTranslation(null);
+                references.add(new TextReference(reference, matcher.start(), matcher.end()));
+            }
+        }
+        return references;
+    }
+
+    public record TextReference(BibleReference reference, int start, int end) {}
 
     /**
      * Parse a Bible reference from message text
