@@ -48,10 +48,10 @@ public class BibleReferenceParser {
     static {
         // Old Testament
         registerBook("Genesis", "gen");
-        registerBook("Exodus", "exod", "ex");
+        registerBook("Exodus", "exod", "exo", "ex");
         registerBook("Leviticus", "lev");
-        registerBook("Numbers", "num");
-        registerBook("Deuteronomy", "deut", "deu");
+        registerBook("Numbers", "num", "nu", "nm");
+        registerBook("Deuteronomy", "deut", "deu", "dt");
         registerBook("Joshua", "josh", "jos");
         registerBook("Judges", "judg", "jdg");
         registerBook("Ruth");
@@ -59,8 +59,8 @@ public class BibleReferenceParser {
         registerBook("2 Samuel", "2sam", "2 sam", "2sa", "2 sa");
         registerBook("1 Kings", "1kgs", "1 kgs", "1kg", "1 kg", "1ki", "1 ki");
         registerBook("2 Kings", "2kgs", "2 kgs", "2kg", "2 kg", "2ki", "2 ki");
-        registerBook("1 Chronicles", "1chr", "1 chr", "1ch", "1 ch");
-        registerBook("2 Chronicles", "2chr", "2 chr", "2ch", "2 ch");
+        registerBook("1 Chronicles", "1chr", "1 chr", "1ch", "1 ch", "1 chron");
+        registerBook("2 Chronicles", "2chr", "2 chr", "2ch", "2 ch", "2 chron");
         registerBook("Ezra", "ezr");
         registerBook("Nehemiah", "neh");
         registerBook("Esther", "esth", "est");
@@ -68,7 +68,7 @@ public class BibleReferenceParser {
         registerBook("Psalms", "ps", "psa", "psalm");
         registerBook("Proverbs", "prov", "pro");
         registerBook("Ecclesiastes", "eccl", "ecc");
-        registerBook("Song of Solomon", "song", "song of songs", "songs");
+        registerBook("Song of Solomon", "song", "song of songs", "songs", "sos", "sng");
         registerBook("Isaiah", "isa");
         registerBook("Jeremiah", "jer");
         registerBook("Lamentations", "lam");
@@ -94,8 +94,8 @@ public class BibleReferenceParser {
         registerBook("John", "jn", "jhn");
         registerBook("Acts", "act");
         registerBook("Romans", "rom");
-        registerBook("1 Corinthians", "1cor", "1 cor", "1co", "1 co");
-        registerBook("2 Corinthians", "2cor", "2 cor", "2co", "2 co");
+        registerBook("1 Corinthians", "1cor", "1 cor", "1co", "1 co", "1 cori");
+        registerBook("2 Corinthians", "2cor", "2 cor", "2co", "2 co", "2 cori");
         registerBook("Galatians", "gal");
         registerBook("Ephesians", "eph");
         registerBook("Philippians", "phil", "php");
@@ -105,7 +105,7 @@ public class BibleReferenceParser {
         registerBook("1 Timothy", "1tim", "1 tim", "1ti", "1 ti");
         registerBook("2 Timothy", "2tim", "2 tim", "2ti", "2 ti");
         registerBook("Titus", "tit");
-        registerBook("Philemon", "phlm", "phm");
+        registerBook("Philemon", "phlm", "phm", "philem");
         registerBook("Hebrews", "heb");
         registerBook("James", "jas", "jam");
         registerBook("1 Peter", "1pet", "1 pet", "1pe", "1 pe");

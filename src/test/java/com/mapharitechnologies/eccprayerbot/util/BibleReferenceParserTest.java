@@ -2,6 +2,8 @@ package com.mapharitechnologies.eccprayerbot.util;
 
 import com.mapharitechnologies.eccprayerbot.model.BibleReference;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.CsvSource;
 
 import java.util.List;
 
@@ -10,6 +12,34 @@ import static org.junit.jupiter.api.Assertions.*;
 class BibleReferenceParserTest {
 
     private final BibleReferenceParser parser = new BibleReferenceParser();
+
+    @ParameterizedTest
+    @CsvSource({
+            "1 cori, 1 Corinthians", "1cori, 1 Corinthians", "1 Cori., 1 Corinthians",
+            "2 cori, 2 Corinthians", "2cori., 2 Corinthians",
+            "1 thess, 1 Thessalonians", "1Thess., 1 Thessalonians",
+            "2 Thess., 2 Thessalonians", "2thess, 2 Thessalonians",
+            "Gen., Genesis", "Exo., Exodus", "Lev., Leviticus", "Nu., Numbers",
+            "Nm., Numbers", "Dt., Deuteronomy", "1 Chron., 1 Chronicles",
+            "2Chron., 2 Chronicles", "Sos., Song of Solomon", "Sng., Song of Solomon",
+            "Phil., Philippians", "Philem., Philemon", "Rev., Revelation"
+    })
+    void parsesBookShortcutsAcrossReferenceForms(String shortcut, String canonicalBook) {
+        for (String prefix : List.of("", "@eccprayerbot ", "/get ", "/get@eccprayerbot ")) {
+            for (String details : List.of("1", "1:2", "1:2-3", "1:2,4")) {
+                BibleReference reference = parser.parse(prefix + shortcut + " " + details + " TPT");
+                assertNotNull(reference, prefix + shortcut + " " + details);
+                assertEquals(canonicalBook + " " + details, reference.toDisplayString());
+                assertEquals("TPT", reference.getTranslation());
+            }
+        }
+    }
+
+    @ParameterizedTest
+    @CsvSource({"1 corix 13:4", "1 thesaurus 5:16", "Phile 1:2", "1 cori 0:1"})
+    void rejectsUnknownShortcutsAndInvalidReferences(String query) {
+        assertNull(parser.parse(query));
+    }
 
     @Test
     void testParseSingleVerse() {

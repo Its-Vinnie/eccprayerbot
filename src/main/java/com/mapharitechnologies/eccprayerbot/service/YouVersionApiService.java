@@ -9,6 +9,7 @@ import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.stereotype.Service;
 import org.springframework.web.reactive.function.client.WebClient;
+import org.springframework.web.util.HtmlUtils;
 import reactor.core.publisher.Mono;
 
 import java.time.Duration;
@@ -155,7 +156,12 @@ public class YouVersionApiService {
                 .onErrorResume(e -> Mono.empty());
 
         Mono<JsonNode> passageMono = this.webClient.get()
-                .uri("/v1/bibles/{version}/passages/{reference}", versionId, refString)
+                .uri(uriBuilder -> uriBuilder
+                        .path("/v1/bibles/{version}/passages/{reference}")
+                        .queryParam("format", "html")
+                        .queryParam("include_headings", false)
+                        .queryParam("include_notes", false)
+                        .build(versionId, refString))
                 .retrieve()
                 .bodyToMono(JsonNode.class);
 
@@ -213,17 +219,13 @@ public class YouVersionApiService {
         // Assume structure: { "content": "...", "reference": "..." }
         String rawText = node.path("content").asText();
 
-        // YouVersion content often contains HTML or specific markers.
-        // We ensure verse numbers are preserved. If They are in <span class="verse">1</span> format, 
-        // they might need cleaning if we use text mode. 
-        // However, the current implementation uses the text as-is and then BibleVerse.cleanText handles it.
-        // Let's make sure we don't strip them in cleanText (which I already updated).
+        String formattedText = formatPassageContent(rawText);
         
         String ref = node.path("reference").asText(reference.toDisplayString());
 
         return BibleVerse.builder()
                 .reference(ref)
-                .text(rawText)
+                .text(formattedText)
                 .translation(reference.getTranslation())
                 .book(reference.getBook())
                 .chapter(reference.getChapter())
@@ -231,6 +233,22 @@ public class YouVersionApiService {
                 .versionName(versionName)
                 .fetchedAt(LocalDateTime.now())
                 .build();
+    }
+
+    private String formatPassageContent(String content) {
+        String normalized = content.replaceAll(
+                "(?is)<span\\b[^>]*\\bclass\\s*=\\s*[\"'][^\"']*\\byv-vlbl\\b[^\"']*[\"'][^>]*>\\s*(\\d+(?:\\s*[-–]\\s*\\d+)?)\\s*</span>",
+                " [$1] ");
+        normalized = normalized
+                .replaceAll("(?i)<br\\b[^>]*>|</(?:div|p|li|h[1-6])\\s*>", " ")
+                .replaceAll("<[^>]+>", "");
+        normalized = HtmlUtils.htmlUnescape(normalized).replace('\u00a0', ' ');
+        normalized = normalized.replaceAll("\\[(\\d+)\\s*[-–]\\s*(\\d+)\\]", "[$1-$2]");
+        normalized = HtmlUtils.htmlEscape(normalized, "UTF-8")
+                .replaceAll("\\[(\\d+(?:-\\d+)?)\\]", "<b>$1</b> ")
+                .replaceAll("\\s+", " ")
+                .trim();
+        return normalized;
     }
 
     public boolean isApiAvailable() {
