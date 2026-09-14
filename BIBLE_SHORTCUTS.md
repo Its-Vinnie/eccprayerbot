@@ -120,6 +120,25 @@ up to eight saved scriptures per page. Tap a scripture to post it again at the
 bottom of that same chat. Use **Next** and **Previous** for longer lists.
 `/today@eccprayerbot` and `/today scripture` also work.
 
+To browse with previews, tap **Browse inline · larger previews** on the `/today`
+message. Telegram opens the inline picker in that chat, showing saved references
+and up to 600 characters of preview text. Scroll for more results and tap a result
+to insert the saved passage. Telegram controls the visible card height and may
+show fewer preview lines on some devices; the bot cannot force an expanded card.
+
+Long saved passages have **Previous / Next** buttons on the inserted message.
+These pages read the saved chunks without fetching from a Bible provider. The
+original reference buttons still resend all chunks directly to the chat.
+
+Open the picker from `/today` each day. Typing `@eccprayerbot today` without
+opening a chat's list shows instructions, since an inline query does not identify
+its destination chat. Each opened list stays tied to its source chat and day.
+Group membership is checked before previews or additional saved pages are returned;
+private history is only available to that private chat's owner. Make the bot a group
+administrator for reliable [Telegram membership checks](https://core.telegram.org/bots/api#getchatmember).
+If access cannot be checked, inline history fails closed and the regular `/today`
+buttons remain available. Inline history results are personal and uncached.
+
 - Successful `/get`, `/find`, mention requests, the displayed `/search` result,
   and scriptures sent through the REST forwarding endpoint are saved automatically.
 - Recognisable scripture passages shared as ordinary messages are saved silently,

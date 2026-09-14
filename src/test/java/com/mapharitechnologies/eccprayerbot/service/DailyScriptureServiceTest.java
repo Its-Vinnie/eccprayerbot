@@ -69,4 +69,13 @@ class DailyScriptureServiceTest {
         assertEquals(saved.get(0).id(), saved.get(1).id());
         assertEquals(3, saved.stream().map(DailyScripture::id).distinct().count());
     }
+
+    @Test
+    void inlineScopeResolutionRejectsMalformedIdsAndOnlyUsesToday() {
+        assertTrue(service.findInlineChat("-100").isEmpty());
+        verifyNoInteractions(store);
+        String id = "5096c840-34f9-49be-9f49-16b82c4cd6d5";
+        service.findInlineChat(id);
+        verify(store).findChatId(id, "2026-09-14");
+    }
 }

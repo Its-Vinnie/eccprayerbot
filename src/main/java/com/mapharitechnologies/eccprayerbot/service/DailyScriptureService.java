@@ -70,4 +70,11 @@ public class DailyScriptureService {
     public Optional<DailyScripture> find(Long chatId, String id) {
         return store.find(chatId, today(), id);
     }
+
+    public Optional<Long> findInlineChat(String entryId) {
+        if (entryId == null || !entryId.matches("[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}")) {
+            return Optional.empty();
+        }
+        return store.findChatId(entryId, today());
+    }
 }

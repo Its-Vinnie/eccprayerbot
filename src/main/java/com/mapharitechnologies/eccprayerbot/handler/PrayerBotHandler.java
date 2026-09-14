@@ -18,6 +18,10 @@ import org.springframework.stereotype.Component;
 import org.telegram.telegrambots.bots.TelegramLongPollingBot;
 import org.telegram.telegrambots.meta.api.methods.AnswerInlineQuery;
 import org.telegram.telegrambots.meta.api.methods.AnswerCallbackQuery;
+import org.telegram.telegrambots.meta.api.methods.groupadministration.GetChatMember;
+import org.telegram.telegrambots.meta.api.objects.chatmember.ChatMember;
+import org.telegram.telegrambots.meta.api.objects.chatmember.ChatMemberRestricted;
+import org.springframework.web.util.HtmlUtils;
 import org.telegram.telegrambots.meta.api.methods.updatingmessages.EditMessageText;
 import org.telegram.telegrambots.meta.api.methods.send.SendMessage;
 import org.telegram.telegrambots.meta.api.objects.Chat;
@@ -144,7 +148,7 @@ public class PrayerBotHandler extends TelegramLongPollingBot {
         Instant occurredAt = toInstant(message.getDate());
 
         if (isHistoryCommand(messageText, "today")) {
-            showToday(chatId, dailyScriptureService.today(), 0);
+            showToday(chat, dailyScriptureService.today(), 0);
             return;
         }
         if (isHistoryCommand(messageText, "save")) {
@@ -280,6 +284,11 @@ public class PrayerBotHandler extends TelegramLongPollingBot {
     private void handleInlineQuery(Integer updateId, InlineQuery inlineQuery) {
         String queryText = inlineQuery.getQuery().trim();
         Instant occurredAt = Instant.now();
+
+        if (queryText.equalsIgnoreCase("today") || queryText.toLowerCase(java.util.Locale.ROOT).startsWith("today ")) {
+            handleTodayInlineQuery(inlineQuery);
+            return;
+        }
 
         if (queryText.isEmpty()) {
             answerInlineWithHint(inlineQuery.getId());
@@ -879,7 +888,8 @@ public class PrayerBotHandler extends TelegramLongPollingBot {
         return true;
     }
 
-    private void showToday(Long chatId, String day, int page) {
+    private void showToday(Chat chat, String day, int page) {
+        Long chatId = chat.getId();
         try {
             if (!dailyScriptureService.today().equals(day)) {
                 sendMessage(chatId, "That list is from a previous day. Use /today for today's scriptures.");
@@ -893,6 +903,10 @@ public class PrayerBotHandler extends TelegramLongPollingBot {
                 return;
             }
             List<List<InlineKeyboardButton>> rows = new ArrayList<>();
+            if (isPrivateChat(chat) || isGroupChat(chat)) {
+                rows.add(List.of(InlineKeyboardButton.builder().text("Browse inline · larger previews")
+                        .switchInlineQueryCurrentChat("today " + entries.get(0).id()).build()));
+            }
             for (DailyScripture entry : entries.subList(0, Math.min(entries.size(), DailyScriptureService.PAGE_SIZE))) {
                 rows.add(List.of(InlineKeyboardButton.builder().text(entry.title())
                         .callbackData("today|verse|" + entry.id()).build()));
@@ -904,7 +918,7 @@ public class PrayerBotHandler extends TelegramLongPollingBot {
                     .callbackData("today|page|" + day + "|" + (page + 1)).build());
             if (!navigation.isEmpty()) rows.add(navigation);
             execute(SendMessage.builder().chatId(chatId.toString())
-                    .text("Today's scriptures — " + day + " (page " + (page + 1) + ")\nTap a scripture to share it again in this chat.")
+                    .text("Today's scriptures — " + day + " (page " + (page + 1) + ")\nTap Browse inline to preview passages, or tap a reference to share it immediately.")
                     .replyMarkup(InlineKeyboardMarkup.builder().keyboard(rows).build()).build());
         } catch (Exception exception) {
             logger.warn("Unable to list daily scriptures in chat {}", chatId, exception);
@@ -913,7 +927,11 @@ public class PrayerBotHandler extends TelegramLongPollingBot {
     }
 
     private void handleTodayCallback(CallbackQuery callback) {
-        if (callback.getMessage() == null) {
+        if (callback.getData().startsWith("today|read|")) {
+            handleSavedInlinePage(callback);
+            return;
+        }
+        if (!(callback.getMessage() instanceof Message sourceMessage)) {
             acknowledgeCallback(callback, "Use /today inside the chat where the scripture was shared.");
             return;
         }
@@ -932,13 +950,109 @@ public class PrayerBotHandler extends TelegramLongPollingBot {
                 int page = Integer.parseInt(parts[3]);
                 if (page < 0 || page > 10000) throw new IllegalArgumentException("Invalid page");
                 acknowledgeCallback(callback, null);
-                showToday(chatId, parts[2], page);
+                showToday(sourceMessage.getChat(), parts[2], page);
             } else {
                 acknowledgeCallback(callback, "Unable to open this selection. Use /today.");
             }
         } catch (Exception exception) {
             logger.warn("Unable to replay daily scripture in chat {}", chatId, exception);
             acknowledgeCallback(callback, "Unable to open this selection. Please try /today again.");
+        }
+    }
+
+    private boolean canReadInlineHistory(Long chatId, User user) throws TelegramApiException {
+        if (user == null || user.getId() == null) return false;
+        if (chatId > 0) return chatId.equals(user.getId());
+        ChatMember member = execute(GetChatMember.builder().chatId(chatId.toString()).userId(user.getId()).build());
+        return member != null && (List.of("creator", "administrator", "member").contains(member.getStatus())
+                || member instanceof ChatMemberRestricted restricted && Boolean.TRUE.equals(restricted.getIsMember()));
+    }
+
+    private void handleTodayInlineQuery(InlineQuery query) {
+        try {
+            String[] parts = query.getQuery().trim().split("\\s+");
+            Long chatId = parts.length == 2 ? dailyScriptureService.findInlineChat(parts[1]).orElse(null) : null;
+            if (chatId == null || !canReadInlineHistory(chatId, query.getFrom())) {
+                answerTodayInlineHint(query, "Send /today in the chat, then tap Browse inline. This list may have expired or you may no longer have access.");
+                return;
+            }
+            int page = query.getOffset() == null || query.getOffset().isBlank() ? 0 : Integer.parseInt(query.getOffset());
+            if (page < 0 || page > 10000) {
+                answerTodayInlineHint(query, "Reopen /today in the chat to restart the list.");
+                return;
+            }
+            List<DailyScripture> entries = dailyScriptureService.list(chatId, dailyScriptureService.today(), page);
+            List<InlineQueryResult> results = new ArrayList<>();
+            for (DailyScripture entry : entries.subList(0, Math.min(entries.size(), DailyScriptureService.PAGE_SIZE))) {
+                if (entry.chunks().isEmpty()) continue;
+                String preview = HtmlUtils.htmlUnescape(String.join("\n\n", entry.chunks()).replaceAll("<[^>]+>", ""))
+                        .replaceAll("\\s+", " ").trim();
+                if (preview.codePointCount(0, preview.length()) > 600) {
+                    preview = preview.substring(0, preview.offsetByCodePoints(0, 597)) + "...";
+                }
+                results.add(InlineQueryResultArticle.builder().id("today_" + entry.id())
+                        .title(entry.title()).description(preview)
+                        .inputMessageContent(InputTextMessageContent.builder().messageText(entry.chunks().get(0))
+                                .parseMode("HTML").disableWebPagePreview(true).build())
+                        .replyMarkup(savedInlineKeyboard(entry, 0)).build());
+            }
+            execute(AnswerInlineQuery.builder().inlineQueryId(query.getId()).results(results)
+                    .nextOffset(entries.size() > DailyScriptureService.PAGE_SIZE ? Integer.toString(page + 1) : "")
+                    .cacheTime(0).isPersonal(true).build());
+        } catch (Exception exception) {
+            logger.warn("Unable to open inline scripture history", exception);
+            answerTodayInlineHint(query, "Unable to open this list. Use /today in the chat. Group membership checks require the bot to have access.");
+        }
+    }
+
+    private void answerTodayInlineHint(InlineQuery query, String description) {
+        try {
+            InlineQueryResultArticle hint = InlineQueryResultArticle.builder().id("today_help")
+                    .title("Open today's scriptures from this chat").description(description)
+                    .inputMessageContent(InputTextMessageContent.builder()
+                            .messageText("Send /today in this chat, then tap Browse inline to choose a saved scripture.").build())
+                    .build();
+            execute(AnswerInlineQuery.builder().inlineQueryId(query.getId()).results(List.of(hint))
+                    .cacheTime(0).isPersonal(true).nextOffset("").build());
+        } catch (TelegramApiException exception) {
+            logger.warn("Unable to answer inline history query", exception);
+        }
+    }
+
+    private InlineKeyboardMarkup savedInlineKeyboard(DailyScripture entry, int page) {
+        if (entry.chunks().size() <= 1) return null;
+        List<InlineKeyboardButton> buttons = new ArrayList<>();
+        if (page > 0) buttons.add(InlineKeyboardButton.builder().text("‹ Previous")
+                .callbackData("today|read|" + entry.id() + "|" + (page - 1)).build());
+        buttons.add(InlineKeyboardButton.builder().text((page + 1) + " / " + entry.chunks().size()).callbackData("noop").build());
+        if (page + 1 < entry.chunks().size()) buttons.add(InlineKeyboardButton.builder().text("Next ›")
+                .callbackData("today|read|" + entry.id() + "|" + (page + 1)).build());
+        return InlineKeyboardMarkup.builder().keyboard(List.of(buttons)).build();
+    }
+
+    private void handleSavedInlinePage(CallbackQuery callback) {
+        try {
+            String[] parts = callback.getData().split("\\|", -1);
+            if (parts.length != 4) throw new IllegalArgumentException("Invalid saved page");
+            Long chatId = dailyScriptureService.findInlineChat(parts[2]).orElse(null);
+            if (chatId == null || !canReadInlineHistory(chatId, callback.getFrom())
+                    || callback.getInlineMessageId() == null) {
+                acknowledgeCallback(callback, "This passage has expired or is no longer available to you. Use /today in the original chat.");
+                return;
+            }
+            DailyScripture entry = dailyScriptureService.find(chatId, parts[2]).orElse(null);
+            int page = Integer.parseInt(parts[3]);
+            if (entry == null || page < 0 || page >= entry.chunks().size()) {
+                acknowledgeCallback(callback, "This saved page is unavailable. Use /today again.");
+                return;
+            }
+            execute(EditMessageText.builder().inlineMessageId(callback.getInlineMessageId())
+                    .text(entry.chunks().get(page)).parseMode("HTML").disableWebPagePreview(true)
+                    .replyMarkup(savedInlineKeyboard(entry, page)).build());
+            acknowledgeCallback(callback, "Page " + (page + 1) + " of " + entry.chunks().size());
+        } catch (Exception exception) {
+            logger.warn("Unable to read saved inline scripture page", exception);
+            acknowledgeCallback(callback, "Unable to open this page. Please try /today again.");
         }
     }
 

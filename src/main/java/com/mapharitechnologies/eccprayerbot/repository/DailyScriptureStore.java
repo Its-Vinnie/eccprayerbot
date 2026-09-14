@@ -78,6 +78,18 @@ public class DailyScriptureStore {
         }
     }
 
+    public Optional<Long> findChatId(String id, String day) {
+        if (jdbc.isPresent()) {
+            return jdbc.get().query("SELECT chat_id FROM daily_scriptures WHERE id = :id AND day = :day",
+                    Map.of("id", id, "day", day), (row, rowNumber) -> row.getLong("chat_id"))
+                    .stream().findFirst();
+        }
+        Query query = Query.query(Criteria.where("id").is(id).and("day").is(day));
+        query.fields().include("chatId");
+        DailyScripture entry = mongo().findOne(query, DailyScripture.class);
+        return Optional.ofNullable(entry).map(DailyScripture::chatId);
+    }
+
     private Criteria scope(Long chatId, String day) {
         return Criteria.where("chatId").is(chatId).and("day").is(day);
     }
