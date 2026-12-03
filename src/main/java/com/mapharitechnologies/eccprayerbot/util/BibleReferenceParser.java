@@ -211,7 +211,7 @@ public class BibleReferenceParser {
                     .chapter(Integer.parseInt(chapterStr))
                     .verseStart(verseStart)
                     .verseEnd(verseEnd)
-                    .translation(translation != null && !translation.isEmpty() ? translation : "KJV")
+                    .translation(translation != null && !translation.isEmpty() ? translation : "NKJV")
                     .specificVerses(specificVerses)
                     .build();
 

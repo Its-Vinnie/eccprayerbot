@@ -102,7 +102,7 @@ public class BibleApiController {
             @RequestParam(required = false) Integer verseEnd,
 
             @Parameter(description = "Translation code", example = "KJV")
-            @RequestParam(defaultValue = "KJV") String translation) {
+            @RequestParam(defaultValue = "NKJV") String translation) {
 
         BibleReference reference = buildReference(ref, book, chapter, verse, verseEnd, translation);
         if (reference == null) {

@@ -99,7 +99,7 @@ public class BibleService {
                         .chapter(reference.getChapter())
                         .verseStart(reference.getVerseStart())
                         .verseEnd(reference.getVerseEnd())
-                        .translation("KJV")
+                        .translation("NKJV")
                         .build();
                 verse = apiBibleService.fetchVerse(kjvRef);
             } else {
