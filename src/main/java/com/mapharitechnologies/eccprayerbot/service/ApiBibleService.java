@@ -127,7 +127,7 @@ public class ApiBibleService {
     public ApiBibleService(
             @Value("${bible.api-bible.base-url:https://rest.api.bible/v1}") String baseUrl,
             @Value("${bible.api-bible.key:}") String apiKey,
-            @Value("${bible.api-bible.default-version:de4e12af7f28f599-01}") String defaultVersionId,
+            @Value("${bible.api-bible.default-version:63097d2a0a2f7db3-01}") String defaultVersionId,
             @Value("${bible.api-bible.timeout:5000}") int timeoutMs) {
 
         this.webClient = WebClient.builder()
